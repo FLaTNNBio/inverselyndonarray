@@ -443,7 +443,10 @@ void bruteforce_lyndon_array(const char *text, int *lambda, int n) {
     for (int i = 0; i < n; ++i) {
         lambda[i] = 1;
         for (int m = n - i; m > 1; --m) {
-            if (is_lyndon(text, i, m)) { lambda[i] = m; break; }
+            if (is_lyndon(text, i, m)) {
+                lambda[i] = m;
+                break;
+            }
         }
     }
 }
@@ -452,7 +455,10 @@ void bruteforce_inverse_lyndon_array(const char *text, int *lambda_inv, int n) {
     for (int i = 0; i < n; ++i) {
         lambda_inv[i] = 1;
         for (int m = n - i; m > 1; --m) {
-            if (is_inverse_lyndon(text, i, m)) { lambda_inv[i] = m; break; }
+            if (is_inverse_lyndon(text, i, m)) {
+                lambda_inv[i] = m;
+                break;
+            }
         }
     }
 }
@@ -468,9 +474,7 @@ bool full_verify(const char *text, int n, bool verbose) {
     bruteforce_inverse_lyndon_array(text, lambda_inv_bf.data(), n);
     for (int i = 0; i < n; ++i) {
         if (lambda[i] != lambda_bf[i] || lambda_inv[i] != lambda_inv_bf[i]) {
-            if (verbose) {
-                std::cerr << "Verification failed at i=" << i << "\n";
-            }
+            if (verbose) std::cerr << "Verification failed at i=" << i << "\n";
             return false;
         }
     }
@@ -524,10 +528,10 @@ static inline void scale_stats(BenchStatsAvg &st, double inv_runs) {
 }
 
 BenchResult benchmark_plain(const char *text, int n, int runs) {
-    std::vector<int> nss(n), nlce_nss(n), pss(n), plce_nss(n);
-    std::vector<int> ngs(n), nlce_ngs(n), pgs(n), plce_ngs(n);
+    std::vector<int> nss(n), nlce_nss(n), pss(n), plce_nss(n), lambda(n);
+    std::vector<int> ngs(n), nlce_ngs(n), pgs(n), plce_ngs(n), lambda_inv(n);
 
-    double tnss = 0.0, tngs = 0.0;
+    double tnss = 0.0, tngs = 0.0, trnss = 0.0, trngs = 0.0;
     for (int r = 0; r < runs; ++r) {
         if ((r & 1) == 0) {
             auto s1 = Clock::now();
@@ -535,28 +539,48 @@ BenchResult benchmark_plain(const char *text, int n, int runs) {
             auto e1 = Clock::now();
             tnss += std::chrono::duration_cast<std::chrono::microseconds>(e1 - s1).count();
 
+            auto s1r = Clock::now();
+            recover_lyndon_array(nss.data(), lambda.data(), n);
+            auto e1r = Clock::now();
+            trnss += std::chrono::duration_cast<std::chrono::microseconds>(e1r - s1r).count();
+
             auto s2 = Clock::now();
             lce_ngs_plain(text, ngs.data(), nlce_ngs.data(), pgs.data(), plce_ngs.data(), n);
             auto e2 = Clock::now();
             tngs += std::chrono::duration_cast<std::chrono::microseconds>(e2 - s2).count();
-        } else {
-            auto s1 = Clock::now();
-            lce_ngs_plain(text, ngs.data(), nlce_ngs.data(), pgs.data(), plce_ngs.data(), n);
-            auto e1 = Clock::now();
-            tngs += std::chrono::duration_cast<std::chrono::microseconds>(e1 - s1).count();
 
+            auto s2r = Clock::now();
+            recover_inverse_lyndon_array(ngs.data(), nlce_ngs.data(), lambda_inv.data(), n);
+            auto e2r = Clock::now();
+            trngs += std::chrono::duration_cast<std::chrono::microseconds>(e2r - s2r).count();
+        } else {
             auto s2 = Clock::now();
-            lce_nss_plain(text, nss.data(), nlce_nss.data(), pss.data(), plce_nss.data(), n);
+            lce_ngs_plain(text, ngs.data(), nlce_ngs.data(), pgs.data(), plce_ngs.data(), n);
             auto e2 = Clock::now();
-            tnss += std::chrono::duration_cast<std::chrono::microseconds>(e2 - s2).count();
+            tngs += std::chrono::duration_cast<std::chrono::microseconds>(e2 - s2).count();
+
+            auto s2r = Clock::now();
+            recover_inverse_lyndon_array(ngs.data(), nlce_ngs.data(), lambda_inv.data(), n);
+            auto e2r = Clock::now();
+            trngs += std::chrono::duration_cast<std::chrono::microseconds>(e2r - s2r).count();
+
+            auto s1 = Clock::now();
+            lce_nss_plain(text, nss.data(), nlce_nss.data(), pss.data(), plce_nss.data(), n);
+            auto e1 = Clock::now();
+            tnss += std::chrono::duration_cast<std::chrono::microseconds>(e1 - s1).count();
+
+            auto s1r = Clock::now();
+            recover_lyndon_array(nss.data(), lambda.data(), n);
+            auto e1r = Clock::now();
+            trnss += std::chrono::duration_cast<std::chrono::microseconds>(e1r - s1r).count();
         }
     }
-    return {n, tnss / runs, tngs / runs, 0.0, 0.0};
+    return {n, tnss / runs, tngs / runs, trnss / runs, trngs / runs};
 }
 
 BenchProfileResult benchmark_profile(const char *text, int n, int runs) {
-    std::vector<int> nss(n), nlce_nss(n), pss(n), plce_nss(n);
-    std::vector<int> ngs(n), nlce_ngs(n), pgs(n), plce_ngs(n);
+    std::vector<int> nss(n), nlce_nss(n), pss(n), plce_nss(n), lambda(n);
+    std::vector<int> ngs(n), nlce_ngs(n), pgs(n), plce_ngs(n), lambda_inv(n);
 
     BenchProfileResult res;
     res.n = n;
@@ -568,28 +592,51 @@ BenchProfileResult benchmark_profile(const char *text, int n, int runs) {
             auto e1 = Clock::now();
             res.nss_us += std::chrono::duration_cast<std::chrono::microseconds>(e1 - s1).count();
 
+            auto s1r = Clock::now();
+            recover_lyndon_array(nss.data(), lambda.data(), n);
+            auto e1r = Clock::now();
+            res.recover_nss_us += std::chrono::duration_cast<std::chrono::microseconds>(e1r - s1r).count();
+
             auto s2 = Clock::now();
             lce_ngs_profile(text, ngs.data(), nlce_ngs.data(), pgs.data(), plce_ngs.data(), n, st_ngs);
             auto e2 = Clock::now();
             res.ngs_us += std::chrono::duration_cast<std::chrono::microseconds>(e2 - s2).count();
-        } else {
-            auto s1 = Clock::now();
-            lce_ngs_profile(text, ngs.data(), nlce_ngs.data(), pgs.data(), plce_ngs.data(), n, st_ngs);
-            auto e1 = Clock::now();
-            res.ngs_us += std::chrono::duration_cast<std::chrono::microseconds>(e1 - s1).count();
 
+            auto s2r = Clock::now();
+            recover_inverse_lyndon_array(ngs.data(), nlce_ngs.data(), lambda_inv.data(), n);
+            auto e2r = Clock::now();
+            res.recover_ngs_us += std::chrono::duration_cast<std::chrono::microseconds>(e2r - s2r).count();
+        } else {
             auto s2 = Clock::now();
-            lce_nss_profile(text, nss.data(), nlce_nss.data(), pss.data(), plce_nss.data(), n, st_nss);
+            lce_ngs_profile(text, ngs.data(), nlce_ngs.data(), pgs.data(), plce_ngs.data(), n, st_ngs);
             auto e2 = Clock::now();
-            res.nss_us += std::chrono::duration_cast<std::chrono::microseconds>(e2 - s2).count();
+            res.ngs_us += std::chrono::duration_cast<std::chrono::microseconds>(e2 - s2).count();
+
+            auto s2r = Clock::now();
+            recover_inverse_lyndon_array(ngs.data(), nlce_ngs.data(), lambda_inv.data(), n);
+            auto e2r = Clock::now();
+            res.recover_ngs_us += std::chrono::duration_cast<std::chrono::microseconds>(e2r - s2r).count();
+
+            auto s1 = Clock::now();
+            lce_nss_profile(text, nss.data(), nlce_nss.data(), pss.data(), plce_nss.data(), n, st_nss);
+            auto e1 = Clock::now();
+            res.nss_us += std::chrono::duration_cast<std::chrono::microseconds>(e1 - s1).count();
+
+            auto s1r = Clock::now();
+            recover_lyndon_array(nss.data(), lambda.data(), n);
+            auto e1r = Clock::now();
+            res.recover_nss_us += std::chrono::duration_cast<std::chrono::microseconds>(e1r - s1r).count();
         }
         add_stats(res.nss_stats, st_nss);
         add_stats(res.ngs_stats, st_ngs);
     }
-    res.nss_us /= runs;
-    res.ngs_us /= runs;
-    scale_stats(res.nss_stats, 1.0 / runs);
-    scale_stats(res.ngs_stats, 1.0 / runs);
+    const double inv_runs = 1.0 / runs;
+    res.nss_us *= inv_runs;
+    res.ngs_us *= inv_runs;
+    res.recover_nss_us *= inv_runs;
+    res.recover_ngs_us *= inv_runs;
+    scale_stats(res.nss_stats, inv_runs);
+    scale_stats(res.ngs_stats, inv_runs);
     return res;
 }
 
@@ -625,7 +672,7 @@ std::string make_long_border(int n, int pct) {
     int b = std::max(1, (n * pct) / 100);
     if (2 * b > n) b = n / 2;
     std::string pref = generate_random(b, 4, 1000 + pct + n);
-    std::string mid = generate_random(n - 2 * b, 4, 2000 + pct + n);
+    std::string mid = generate_random(std::max(0, n - 2 * b), 4, 2000 + pct + n);
     return pref + mid + pref;
 }
 std::string make_quasi_monotone(int n, int noise_pct) {
@@ -675,6 +722,18 @@ void print_plain_csv_row(const std::string &dataset, const std::string &param, c
               << std::setprecision(4) << (r.nss_us > 0.0 ? r.ngs_us / r.nss_us : 0.0) << '\n';
 }
 
+void print_border_profile_csv_row(const std::string &family, const BenchProfileResult &r) {
+    auto rd = [](double x) -> long long { return (long long)std::llround(x); };
+    std::cout << family << ',' << r.n << ','
+              << std::fixed << std::setprecision(1)
+              << r.nss_us << ',' << r.ngs_us << ','
+              << std::setprecision(4) << (r.nss_us > 0.0 ? r.ngs_us / r.nss_us : 0.0)
+              << ',' << rd(r.nss_stats.char_cmps) << ',' << rd(r.ngs_stats.char_cmps)
+              << ',' << rd(r.nss_stats.reuses) << ',' << rd(r.ngs_stats.reuses)
+              << ',' << rd(r.nss_stats.explicit_extend_calls) << ',' << rd(r.ngs_stats.explicit_extend_calls)
+              << '\n';
+}
+
 void usage() {
     std::cerr << "Usage:\n"
               << "  lyndon_benchmark verify <n> [iters]\n"
@@ -684,6 +743,8 @@ void usage() {
               << "  lyndon_benchmark bench_profile [runs]\n"
               << "  lyndon_benchmark bench_struct [runs]\n"
               << "  lyndon_benchmark bench_struct_profile [runs]\n"
+              << "  lyndon_benchmark bench_border [runs]\n"
+              << "  lyndon_benchmark bench_border_profile [runs]\n"
               << "  lyndon_benchmark bench_files <runs> <maxlen> <file1> [file2 ...]\n"
               << "  lyndon_benchmark bench_files_profile <runs> <maxlen> <file1> [file2 ...]\n";
 }
@@ -782,12 +843,18 @@ int main(int argc, char **argv) {
         if (mode == "bench_struct") {
             std::cout << "dataset,param,n,lce_nss_us,lce_ngs_us,recover_nss_us,recover_ngs_us,ratio\n";
             for (int n : sizes) {
-                print_plain_csv_row("repetitive_constant", "a", benchmark_plain(make_repetitive_constant(n).data(), n, runs));
-                print_plain_csv_row("repetitive_periodic", "ab", benchmark_plain(make_repetitive_periodic(n).data(), n, runs));
-                print_plain_csv_row("long_border", "25pct", benchmark_plain(make_long_border(n, 25).data(), n, runs));
-                print_plain_csv_row("long_border", "40pct", benchmark_plain(make_long_border(n, 40).data(), n, runs));
-                print_plain_csv_row("quasi_monotone", "noise1pct", benchmark_plain(make_quasi_monotone(n, 1).data(), n, runs));
-                print_plain_csv_row("quasi_monotone", "noise5pct", benchmark_plain(make_quasi_monotone(n, 5).data(), n, runs));
+                auto s0 = make_repetitive_constant(n);
+                print_plain_csv_row("repetitive_constant", "a", benchmark_plain(s0.data(), n, runs));
+                auto s1 = make_repetitive_periodic(n);
+                print_plain_csv_row("repetitive_periodic", "ab", benchmark_plain(s1.data(), n, runs));
+                auto s2 = make_long_border(n, 25);
+                print_plain_csv_row("long_border", "25pct", benchmark_plain(s2.data(), n, runs));
+                auto s3 = make_long_border(n, 40);
+                print_plain_csv_row("long_border", "40pct", benchmark_plain(s3.data(), n, runs));
+                auto s4 = make_quasi_monotone(n, 1);
+                print_plain_csv_row("quasi_monotone", "noise1pct", benchmark_plain(s4.data(), n, runs));
+                auto s5 = make_quasi_monotone(n, 5);
+                print_plain_csv_row("quasi_monotone", "noise5pct", benchmark_plain(s5.data(), n, runs));
             }
         } else {
             std::cout << "dataset,param,n,lce_nss_us,lce_ngs_us,recover_nss_us,recover_ngs_us,ratio,"
@@ -813,6 +880,29 @@ int main(int argc, char **argv) {
                 print_profile_csv_row("quasi_monotone", "noise1pct", benchmark_profile(s4.data(), n, runs));
                 auto s5 = make_quasi_monotone(n, 5);
                 print_profile_csv_row("quasi_monotone", "noise5pct", benchmark_profile(s5.data(), n, runs));
+            }
+        }
+        return 0;
+    }
+
+    if (mode == "bench_border" || mode == "bench_border_profile") {
+        int runs = (argc >= 3) ? std::stoi(argv[2]) : 3;
+        const int sizes[] = {100000, 500000, 1000000};
+        if (mode == "bench_border") {
+            std::cout << "dataset,param,n,lce_nss_us,lce_ngs_us,recover_nss_us,recover_ngs_us,ratio\n";
+            for (int n : sizes) {
+                auto s25 = make_long_border(n, 25);
+                print_plain_csv_row("border_heavy", "25pct", benchmark_plain(s25.data(), n, runs));
+                auto s40 = make_long_border(n, 40);
+                print_plain_csv_row("border_heavy", "40pct", benchmark_plain(s40.data(), n, runs));
+            }
+        } else {
+            std::cout << "family,n,nss_us,ngs_us,ratio,nss_char_cmps,ngs_char_cmps,nss_reuses,ngs_reuses,nss_explicit_extend_calls,ngs_explicit_extend_calls\n";
+            for (int n : sizes) {
+                auto s25 = make_long_border(n, 25);
+                print_border_profile_csv_row("25pct_border", benchmark_profile(s25.data(), n, runs));
+                auto s40 = make_long_border(n, 40);
+                print_border_profile_csv_row("40pct_border", benchmark_profile(s40.data(), n, runs));
             }
         }
         return 0;
@@ -853,3 +943,4 @@ int main(int argc, char **argv) {
     usage();
     return 1;
 }
+
